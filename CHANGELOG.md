@@ -1,3 +1,7 @@
+# v0.6
+
+* Console RAM layout moved to `ra8875.inc` as offsets (`RA8875_CURSOR_COL_OFS` etc.), with `RA8875_RAMSIZE` derived from them. `RA8875_RAMSIZE` is no longer exported as PUBLIC: a host includes `ra8875.inc` to get it as an assembly-time constant, e.g. to reserve the block with `DEFS RA8875_RAMSIZE`
+
 # v0.5
 
 * Remove the tests and example implementations, build and clean scripts, outputs

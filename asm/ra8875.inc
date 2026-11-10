@@ -467,3 +467,13 @@ RA8875_HEND1     equ 0x3D    ; horizontal scroll window end high
 RA8875_VEND0     equ 0x3E    ; vertical scroll window end low
 RA8875_VEND1     equ 0x3F    ; vertical scroll window end high
 RA8875_SCROLL_MODE equ 0x52  ; 0x00 = scroll both layers
+
+; console RAM layout: offsets from RA8875_RAMSTART, which the target provides,
+; reserving RA8875_RAMSIZE bytes there. console.asm names the variables.
+RA8875_CURSOR_COL_OFS     equ 0     ; 1 byte: column (0..RA8875_COLS-1)
+RA8875_CURSOR_ROW_OFS     equ 1     ; 1 byte: physical row (0..RA8875_ROWS-1)
+RA8875_SCROLL_TOP_OFS     equ 2     ; 1 byte: physical row at top of display
+RA8875_CURSOR_VISIBLE_OFS equ 3     ; 1 byte: non-zero = cursor visible, zero = cursor hidden
+RA8875_CURSOR_COLOUR_OFS  equ 4     ; 1 byte: cursor colour index (RA8875_COL_*)
+RA8875_BG_COLOUR_OFS      equ 5     ; 1 byte: background colour index (RA8875_COL_*)
+RA8875_RAMSIZE            equ RA8875_BG_COLOUR_OFS + 1  ; last variable + its size

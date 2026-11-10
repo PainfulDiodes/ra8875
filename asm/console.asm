@@ -34,7 +34,6 @@
     EXTERN ra8875_set_foreground_colour
 
     EXTERN RA8875_RAMSTART
-    PUBLIC RA8875_RAMSIZE
 
     PUBLIC ra8875_console_set_cursor_colour
     PUBLIC ra8875_console_set_background_colour
@@ -46,14 +45,13 @@
     CHAR_CR  equ 0x0d               ; carriage return
     CHAR_DEL equ 0x7f               ; DEL (backspace key on most terminals)
 
-    ; RAM variables: col, row, scroll_top, cursor_visible, cursor_colour, bg_colour
-    RA8875_CURSOR_COL     equ RA8875_RAMSTART + 0  ; 1-byte column (0..RA8875_COLS-1)
-    RA8875_CURSOR_ROW     equ RA8875_RAMSTART + 1  ; 1-byte physical row (0..RA8875_ROWS-1)
-    RA8875_SCROLL_TOP     equ RA8875_RAMSTART + 2  ; 1-byte physical row at top of display
-    RA8875_CURSOR_VISIBLE equ RA8875_RAMSTART + 3  ; 1-byte non-zero = cursor visible, zero = cursor hidden
-    RA8875_CURSOR_COLOUR  equ RA8875_RAMSTART + 4  ; 1-byte cursor colour index (RA8875_COL_*)
-    RA8875_BG_COLOUR      equ RA8875_RAMSTART + 5  ; 1-byte background colour index (RA8875_COL_*)
-    RA8875_RAMSIZE        equ 6                    ; bytes reserved for RA8875 console variables
+    ; RAM variables: layout and sizes in ra8875.inc
+    RA8875_CURSOR_COL     equ RA8875_RAMSTART + RA8875_CURSOR_COL_OFS
+    RA8875_CURSOR_ROW     equ RA8875_RAMSTART + RA8875_CURSOR_ROW_OFS
+    RA8875_SCROLL_TOP     equ RA8875_RAMSTART + RA8875_SCROLL_TOP_OFS
+    RA8875_CURSOR_VISIBLE equ RA8875_RAMSTART + RA8875_CURSOR_VISIBLE_OFS
+    RA8875_CURSOR_COLOUR  equ RA8875_RAMSTART + RA8875_CURSOR_COLOUR_OFS
+    RA8875_BG_COLOUR      equ RA8875_RAMSTART + RA8875_BG_COLOUR_OFS
 
 
 ; Initialise RA8875 console state.
