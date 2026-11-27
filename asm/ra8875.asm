@@ -624,8 +624,6 @@ _ra8875_colour_table:
     defb RA8875_COL_WHITE_R,   RA8875_COL_WHITE_G,   RA8875_COL_WHITE_B
 
 ; Private: write R/G/B from colour table to three consecutive registers starting at C.
-; A = colour constant (RA8875_COL_*); C = base register (RA8875_FGCR0 or RA8875_BGCR0)
-; Preserves all registers.
 ; C = base register (RA8875_FGCR0 or RA8875_BGCR0); A = colour constant (RA8875_COL_*)
 ; Preserves DE, HL. Does not preserve AF or BC (both are input parameters).
 _ra8875_set_colour:
