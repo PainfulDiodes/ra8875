@@ -1,5 +1,9 @@
 # v0.6
 
+* Two text sizes in the console, using the RA8875's font enlargement: normal (8x16 characters, 100x30) and double (16x32, 50x15). New `ra8875_console_set_text_size` (A = `RA8875_TEXT_SIZE_NORMAL` or `RA8875_TEXT_SIZE_DOUBLE`) sets the size, then clears the screen and homes the cursor; `ra8875_console_init` selects normal size, sets the background to black and clears the screen. Line wrap, scrolling and cursor positions follow the size
+* New `ra8875_console_get_columns` returns the number of columns for the size, so a host can keep track of the console's width
+* `RA8875_TEXT_SIZE_OFS` added to the console RAM layout; `RA8875_RAMSIZE` 6 to 7. `RA8875_COLS` and `RA8875_ROWS` are the normal size's
+
 * Console RAM layout moved to `ra8875.inc` as offsets (`RA8875_CURSOR_COL_OFS` etc.), with `RA8875_RAMSIZE` derived from them. `RA8875_RAMSIZE` is no longer exported as PUBLIC: a host includes `ra8875.inc` to get it as an assembly-time constant, e.g. to reserve the block with `DEFS RA8875_RAMSIZE`
 
 # v0.5

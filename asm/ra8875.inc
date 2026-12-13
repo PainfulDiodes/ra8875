@@ -191,6 +191,13 @@ RA8875_FNCR0 equ 0x21
 ; 10b : ISO/IEC 8859-3. 
 ; 11b : ISO/IEC 8859-4.
 
+; REG[22h] Font Control Register 1 (FNCR1)
+; Bit 3-2 - Horizontal Font Enlargement: 00b x1, 01b x2, 10b x3, 11b x4
+; Bit 1-0 - Vertical Font Enlargement: 00b x1, 01b x2, 10b x3, 11b x4
+RA8875_FNCR1 equ 0x22
+RA8875_FNCR1_X1 equ 0x00        ; normal size
+RA8875_FNCR1_X2 equ 0x05        ; x2 across, x2 down
+
 ; REG[2Ah] Font Write Cursor Horizontal Position Register 0 (F_CURXL)
 ; Font Write Cursor Horizontal Position[7:0]
 ; The setting of the horizontal cursor position for font writing.
@@ -444,7 +451,11 @@ RA8875_REG_0_VAL equ 0x75
 ; default cursor blink rate
 RA8875_CURSOR_BLINK_RATE equ 0x20
 
-; character and display dimensions (800x480, 8x16 internal font)
+; console text sizes, for ra8875_console_set_text_size
+RA8875_TEXT_SIZE_NORMAL equ 0     ; 8x16 characters, RA8875_COLS x RA8875_ROWS
+RA8875_TEXT_SIZE_DOUBLE equ 1     ; 16x32 characters, half the columns and rows
+
+; character and display dimensions at normal size (800x480, 8x16 internal font)
 RA8875_CHAR_W    equ 8       ; character width in pixels
 RA8875_CHAR_H    equ 16      ; character height in pixels
 RA8875_COLS      equ 100     ; characters per line (800 / 8)
@@ -470,10 +481,11 @@ RA8875_SCROLL_MODE equ 0x52  ; 0x00 = scroll both layers
 
 ; console RAM layout: offsets from RA8875_RAMSTART, which the target provides,
 ; reserving RA8875_RAMSIZE bytes there. console.asm names the variables.
-RA8875_CURSOR_COL_OFS     equ 0     ; 1 byte: column (0..RA8875_COLS-1)
-RA8875_CURSOR_ROW_OFS     equ 1     ; 1 byte: physical row (0..RA8875_ROWS-1)
+RA8875_CURSOR_COL_OFS     equ 0     ; 1 byte: column (0..columns-1)
+RA8875_CURSOR_ROW_OFS     equ 1     ; 1 byte: physical row (0..rows-1)
 RA8875_SCROLL_TOP_OFS     equ 2     ; 1 byte: physical row at top of display
 RA8875_CURSOR_VISIBLE_OFS equ 3     ; 1 byte: non-zero = cursor visible, zero = cursor hidden
 RA8875_CURSOR_COLOUR_OFS  equ 4     ; 1 byte: cursor colour index (RA8875_COL_*)
 RA8875_BG_COLOUR_OFS      equ 5     ; 1 byte: background colour index (RA8875_COL_*)
-RA8875_RAMSIZE            equ RA8875_BG_COLOUR_OFS + 1  ; last variable + its size
+RA8875_TEXT_SIZE_OFS      equ 6     ; 1 byte: text size (RA8875_TEXT_SIZE_*)
+RA8875_RAMSIZE            equ RA8875_TEXT_SIZE_OFS + 1  ; last variable + its size

@@ -7,10 +7,12 @@
 ;
 ; Public interface:
 ;   ra8875_console_init              - initialise state; call after ra8875_initialise
+;   ra8875_console_set_text_size     - set the text size (RA8875_TEXT_SIZE_*) in A, and clear the screen
+;   ra8875_console_get_columns       - get the number of columns in A
 ;   ra8875_console_putchar           - write character in A to console
 ;   ra8875_console_puts              - write zero-terminated string pointed to by HL
-;   ra8875_console_cursor_x          - set cursor column to A (0..RA8875_COLS-1)
-;   ra8875_console_cursor_y          - set cursor row to A (0..RA8875_ROWS-1, logical)
+;   ra8875_console_cursor_x          - set cursor column to A (0..columns-1)
+;   ra8875_console_cursor_y          - set cursor row to A (0..rows-1, logical)
 ;   ra8875_console_set_cursor_colour - set cursor colour (RA8875_COL_*); redraws if visible
 ;   ra8875_console_cursor_show       - make software cursor visible
 ;   ra8875_console_cursor_hide       - hide software cursor
@@ -21,6 +23,8 @@
 
     PUBLIC ra8875_console_putchar
     PUBLIC ra8875_console_init
+    PUBLIC ra8875_console_get_columns
+    PUBLIC ra8875_console_set_text_size
     PUBLIC ra8875_console_cursor_x
     PUBLIC ra8875_console_cursor_y
     PUBLIC ra8875_console_cursor_show
@@ -31,6 +35,7 @@
     EXTERN ra8875_cursor_y
     EXTERN ra8875_write_reg
     EXTERN ra8875_read_reg
+    EXTERN ra8875_clear_window
     EXTERN ra8875_set_foreground_colour
 
     EXTERN RA8875_RAMSTART
@@ -52,11 +57,12 @@
     RA8875_CURSOR_VISIBLE equ RA8875_RAMSTART + RA8875_CURSOR_VISIBLE_OFS
     RA8875_CURSOR_COLOUR  equ RA8875_RAMSTART + RA8875_CURSOR_COLOUR_OFS
     RA8875_BG_COLOUR      equ RA8875_RAMSTART + RA8875_BG_COLOUR_OFS
+    RA8875_TEXT_SIZE      equ RA8875_RAMSTART + RA8875_TEXT_SIZE_OFS
 
 
 ; Initialise RA8875 console state.
-; Hides hardware cursor, zeroes tracking variables, draws initial software cursor.
-; VOFS is reset by ra8875_initialise; call that first.
+; Hides hardware cursor, sets normal size and green on black, then clears the screen
+; with the cursor at the top left. Call ra8875_initialise first.
 ra8875_console_init:
     ; hide hardware cursor - software cursor used instead
     ld a,RA8875_MWCR0
@@ -65,20 +71,107 @@ ra8875_console_init:
     ld b,a
     ld a,RA8875_MWCR0
     call ra8875_write_reg
-    ; zero-init cursor and scroll state
-    xor a
-    ld (RA8875_CURSOR_COL),a
-    ld (RA8875_CURSOR_ROW),a
-    ld (RA8875_SCROLL_TOP),a
-    ld (RA8875_BG_COLOUR),a         ; RA8875_COL_BLACK = 0
+    ; black background: the screen is cleared to it
+    ld a,RA8875_COL_BLACK
+    call ra8875_console_set_background_colour
+    ; normal size
+    ld a,RA8875_TEXT_SIZE_NORMAL
+    ld (RA8875_TEXT_SIZE),a
+    ld a,RA8875_FNCR1
+    ld b,RA8875_FNCR1_X1
+    call ra8875_write_reg
     ld a,1
     ld (RA8875_CURSOR_VISIBLE),a
     ; set cursor and foreground colour to green
     ld a,RA8875_COL_GREEN
     ld (RA8875_CURSOR_COLOUR),a
     call ra8875_set_foreground_colour
-    ; draw initial software cursor at (0,0)
+    call _clear_screen
+    ret
+
+
+; Get the number of columns for the text size.
+; out: A = number of columns
+; Destroys F. Preserves BC, DE, HL.
+ra8875_console_get_columns:
+    ld a,(RA8875_TEXT_SIZE)
+    or a                            ; Z = normal size; A is then free, as ld keeps the flags
+    ld a,RA8875_COLS
+    ret z
+    ld a,RA8875_COLS / 2
+    ret
+
+
+; Get the number of rows for the text size.
+; out: A = number of rows
+; Destroys F.
+_rows:
+    ld a,(RA8875_TEXT_SIZE)
+    or a                            ; Z = normal size; A is then free, as ld keeps the flags
+    ld a,RA8875_ROWS
+    ret z
+    ld a,RA8875_ROWS / 2
+    ret
+
+
+; Double HL at double size, as positions are twice as far apart.
+; Destroys AF.
+_double_if_large:
+    ld a,(RA8875_TEXT_SIZE)
+    or a
+    ret z
+    add hl,hl
+    ret
+
+
+; Set the text size, then clear the screen and put the cursor at the top left.
+; The colours and the cursor's visibility are kept.
+; in:  A = RA8875_TEXT_SIZE_NORMAL or RA8875_TEXT_SIZE_DOUBLE
+; out: Z = ok, NZ = unknown size (nothing changed)
+; Destroys A. Preserves BC, DE, HL.
+ra8875_console_set_text_size:
+    cp RA8875_TEXT_SIZE_DOUBLE + 1
+    jr c,@known
+    or 0xff                         ; set NZ = unknown size
+    ret
+@known:
+    push bc
+    ld (RA8875_TEXT_SIZE),a
+    ; character size
+    ld b,RA8875_FNCR1_X1
+    or a
+    jr z,@font
+    ld b,RA8875_FNCR1_X2
+@font:
+    ld a,RA8875_FNCR1
+    call ra8875_write_reg
+    call _clear_screen
+    pop bc
+    cp a                            ; Z = ok
+    ret
+
+
+; Clear the screen to the background colour, unscrolled, and draw the cursor at the
+; top left.
+; Preserves all registers.
+_clear_screen:
+    push af
+    push bc
+    ; unscrolled
+    ld b,0
+    ld a,RA8875_VOFS0
+    call ra8875_write_reg
+    ld a,RA8875_VOFS1
+    call ra8875_write_reg
+    xor a
+    ld (RA8875_SCROLL_TOP),a
+    ; cursor at the top left
+    ld (RA8875_CURSOR_COL),a
+    ld (RA8875_CURSOR_ROW),a
+    call ra8875_clear_window
     call _draw_cursor
+    pop bc
+    pop af
     ret
 
 
@@ -101,8 +194,8 @@ _putchar_printable:
     call ra8875_putchar
     ld hl,RA8875_CURSOR_COL
     inc (hl)
-    ld a,(RA8875_CURSOR_COL)
-    cp RA8875_COLS              ; reached end of line?
+    call ra8875_console_get_columns
+    cp (hl)                     ; reached end of line?
     jr z,_putchar_line_wrap
     call _draw_cursor
     jr _putchar_done
@@ -143,7 +236,7 @@ _putchar_done:
     ret
 
 
-; Set console cursor column. A = column (0..RA8875_COLS-1).
+; Set console cursor column. A = column (0..columns-1).
 ; Erases the cursor at the current position, updates the column, redraws.
 ; Preserves all registers.
 ra8875_console_cursor_x:
@@ -153,7 +246,7 @@ ra8875_console_cursor_x:
     ret
 
 
-; Set console cursor row. A = logical row (0 = top of visible area, 0..RA8875_ROWS-1).
+; Set console cursor row. A = logical row (0 = top of visible area, 0..rows-1).
 ; Converts logical row to physical row accounting for scroll_top.
 ; Erases the cursor at the current position, updates the row, redraws.
 ; Preserves all registers.
@@ -161,13 +254,15 @@ ra8875_console_cursor_y:
     push af
     push bc
     call _erase_cursor
-    ; convert logical row in A to physical: (scroll_top + A) % RA8875_ROWS
+    ; convert logical row in A to physical: (scroll_top + A) % rows
     ld b,a
+    call _rows
+    ld c,a
     ld a,(RA8875_SCROLL_TOP)
     add a,b
-    cp RA8875_ROWS
+    cp c
     jr c,_cursor_y_no_wrap
-    sub RA8875_ROWS
+    sub c
 _cursor_y_no_wrap:
     ld (RA8875_CURSOR_ROW),a
     call _draw_cursor
@@ -183,9 +278,14 @@ _cursor_y_no_wrap:
 _advance_line:
     push af
     push bc
+    push de
     push hl
+    
+    ; D = rows
+    call _rows
+    ld d,a
 
-    ; last_visible = (scroll_top + RA8875_ROWS - 1) % RA8875_ROWS
+    ; last_visible = (scroll_top + rows - 1) % rows
     ; This calculates which physical row is currently at the bottom of the display — 
     ; the last visible row.
     ; For example, with 30 rows and scroll_top = 5, the last visible row is physical row 4
@@ -197,10 +297,11 @@ _advance_line:
     ; After this block, A holds the physical row number of the last visible (bottom) line, 
     ; which is then compared against the current cursor row to decide whether a scroll is needed.
     ld a,(RA8875_SCROLL_TOP)
-    add a,RA8875_ROWS-1
-    cp RA8875_ROWS
+    add a,d
+    dec a
+    cp d
     jr c,_al_no_wrap
-    sub RA8875_ROWS
+    sub d
 _al_no_wrap:
     ; A = last_visible physical row
     ld b,a
@@ -212,19 +313,20 @@ _al_no_wrap:
     ld a,(RA8875_SCROLL_TOP)
     ld c,a                      ; C = old scroll_top (becomes new cursor row)
     inc a
-    cp RA8875_ROWS
+    cp d
     jr nz,_al_scroll_ok
     xor a
 _al_scroll_ok:
-    ld (RA8875_SCROLL_TOP),a    ; scroll_top = (old + 1) % RA8875_ROWS
+    ld (RA8875_SCROLL_TOP),a    ; scroll_top = (old + 1) % rows
 
-    ; VOFS = scroll_top * 16 (fits in 9 bits, max 29*16=464)
+    ; VOFS = scroll_top * row height (fits in 9 bits, max 464)
     ld h,0
     ld l,a
     add hl,hl
     add hl,hl
     add hl,hl
     add hl,hl                   ; HL = scroll_top * 16
+    call _double_if_large       ; HL = scroll_top * 32 at double size
     ld a,RA8875_VOFS0
     ld b,l
     call ra8875_write_reg
@@ -238,7 +340,8 @@ _al_scroll_ok:
     call _cursor_xy_position    ; position RA8875 to col 0 of new bottom row
 
     ; clear the new bottom row
-    ld b,RA8875_COLS
+    call ra8875_console_get_columns
+    ld b,a
 _al_clear_loop:
     ld a,' '
     call ra8875_putchar
@@ -248,10 +351,10 @@ _al_clear_loop:
     jr _al_done
 
 _al_advance:
-    ; advance cursor_row by one (wraps mod RA8875_ROWS)
+    ; advance cursor_row by one (wraps mod rows)
     ld a,(RA8875_CURSOR_ROW)
     inc a
-    cp RA8875_ROWS
+    cp d
     jr nz,_al_set_row
     xor a
 _al_set_row:
@@ -260,12 +363,14 @@ _al_set_row:
 
 _al_done:
     pop hl
+    pop de
     pop bc
     pop af
     ret
 
 
-; Position RA8875 text cursor at (RA8875_CURSOR_COL * 8, RA8875_CURSOR_ROW * 16) pixels.
+; Position RA8875 text cursor at (RA8875_CURSOR_COL * 8, RA8875_CURSOR_ROW * 16) pixels,
+; twice that at double size.
 ; Preserves all registers.
 _cursor_xy_position:
     push af
@@ -276,6 +381,7 @@ _cursor_xy_position:
     add hl,hl
     add hl,hl
     add hl,hl                   ; HL = cursor_col * 8 (RA8875_CHAR_W)
+    call _double_if_large
     call ra8875_cursor_x
     ld a,(RA8875_CURSOR_ROW)
     ld h,0
@@ -284,6 +390,7 @@ _cursor_xy_position:
     add hl,hl
     add hl,hl
     add hl,hl                   ; HL = cursor_row * 16 (RA8875_CHAR_H)
+    call _double_if_large
     call ra8875_cursor_y
     pop hl
     pop af
