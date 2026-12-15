@@ -309,6 +309,28 @@ RA8875_MWCR0_BLINK equ 0x20
 ; Text Blink Time Setting (Unit: Frame)
 RA8875_BTCR equ 0x44
 
+; BTE (Block Transfer Engine). The BTE only works in graphics mode (MWCR0 bit 7 = 0).
+; REG[50h] BTE Function Control Register 0 (BECR0)
+; Bit 7 - write 1 to start the BTE; reads 1 while it is busy
+; Bits 6-5 - source and destination in block mode (0) or linear mode (1)
+RA8875_BECR0 equ 0x50
+RA8875_BECR0_START equ 0x80
+RA8875_BECR0_BUSY  equ 0x80
+; REG[51h] BTE Function Control Register 1 (BECR1)
+; Bits 7-4 - ROP code; bits 3-0 - BTE operation
+RA8875_BECR1 equ 0x51
+RA8875_BECR1_SOLID_FILL equ 0x0c   ; solid fill, in the foreground colour
+; REG[58h-5Bh] BTE destination x (HDBE0/1) and y (VDBE0/1); VDBE1 bit 7 selects the layer
+RA8875_HDBE0 equ 0x58
+RA8875_HDBE1 equ 0x59
+RA8875_VDBE0 equ 0x5a
+RA8875_VDBE1 equ 0x5b
+; REG[5Ch-5Fh] BTE width (BEWR0/1) and height (BEHR0/1)
+RA8875_BEWR0 equ 0x5c
+RA8875_BEWR1 equ 0x5d
+RA8875_BEHR0 equ 0x5e
+RA8875_BEHR1 equ 0x5f
+
 ; REG[60h-62h] Background Color Registers (BGCR0/1/2) - 16BPP: R[4:0], G[5:0], B[4:0]
 RA8875_BGCR0 equ 0x60
 RA8875_BGCR1 equ 0x61
@@ -460,6 +482,7 @@ RA8875_CHAR_W    equ 8       ; character width in pixels
 RA8875_CHAR_H    equ 16      ; character height in pixels
 RA8875_COLS      equ 100     ; characters per line (800 / 8)
 RA8875_ROWS      equ 30      ; character rows (480 / 16)
+RA8875_SCREEN_W  equ 800     ; display width in pixels
 RA8875_SCREEN_H  equ 480     ; display height in pixels
 RA8875_LAST_ROW  equ 464     ; Y pixel of last character row (29 * 16)
 
@@ -488,4 +511,5 @@ RA8875_CURSOR_VISIBLE_OFS equ 3     ; 1 byte: non-zero = cursor visible, zero = 
 RA8875_CURSOR_COLOUR_OFS  equ 4     ; 1 byte: cursor colour index (RA8875_COL_*)
 RA8875_BG_COLOUR_OFS      equ 5     ; 1 byte: background colour index (RA8875_COL_*)
 RA8875_TEXT_SIZE_OFS      equ 6     ; 1 byte: text size (RA8875_TEXT_SIZE_*)
-RA8875_RAMSIZE            equ RA8875_TEXT_SIZE_OFS + 1  ; last variable + its size
+RA8875_FG_COLOUR_OFS      equ 7     ; 1 byte: text colour index (RA8875_COL_*)
+RA8875_RAMSIZE            equ RA8875_FG_COLOUR_OFS + 1  ; last variable + its size

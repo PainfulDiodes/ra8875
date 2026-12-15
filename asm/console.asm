@@ -58,6 +58,7 @@
     RA8875_CURSOR_COLOUR  equ RA8875_RAMSTART + RA8875_CURSOR_COLOUR_OFS
     RA8875_BG_COLOUR      equ RA8875_RAMSTART + RA8875_BG_COLOUR_OFS
     RA8875_TEXT_SIZE      equ RA8875_RAMSTART + RA8875_TEXT_SIZE_OFS
+    RA8875_FG_COLOUR      equ RA8875_RAMSTART + RA8875_FG_COLOUR_OFS
 
 
 ; Initialise RA8875 console state.
@@ -82,9 +83,10 @@ ra8875_console_init:
     call ra8875_write_reg
     ld a,1
     ld (RA8875_CURSOR_VISIBLE),a
-    ; set cursor and foreground colour to green
+    ; set cursor and text colour to green
     ld a,RA8875_COL_GREEN
     ld (RA8875_CURSOR_COLOUR),a
+    ld (RA8875_FG_COLOUR),a
     call ra8875_set_foreground_colour
     call _clear_screen
     ret
@@ -337,17 +339,8 @@ _al_scroll_ok:
     ; cursor goes to old scroll_top (now the new bottom row)
     ld a,c
     ld (RA8875_CURSOR_ROW),a
-    call _cursor_xy_position    ; position RA8875 to col 0 of new bottom row
-
-    ; clear the new bottom row
-    call ra8875_console_get_columns
-    ld b,a
-_al_clear_loop:
-    ld a,' '
-    call ra8875_putchar
-    djnz _al_clear_loop
-
-    call _draw_cursor
+    call _clear_row             ; clear the new bottom row
+    call _draw_cursor           ; positions the RA8875 at col 0 of the new row
     jr _al_done
 
 _al_advance:
@@ -364,6 +357,84 @@ _al_set_row:
 _al_done:
     pop hl
     pop de
+    pop bc
+    pop af
+    ret
+
+
+; Clear the cursor's row (RA8875_CURSOR_ROW, in display memory) across the whole
+; screen to the background colour, with a BTE solid fill. Set the text write position
+; afterwards.
+; Preserves all registers.
+_clear_row:
+    push af
+    push bc
+    push hl
+    ; the BTE only works in graphics mode
+    ld a,RA8875_MWCR0
+    call ra8875_read_reg
+    push af                     ; MWCR0 as it was, to go back to text mode after
+    ld b,RA8875_MWCR0_GFXMODE
+    ld a,RA8875_MWCR0
+    call ra8875_write_reg
+    ; a solid fill is in the foreground colour
+    ld a,(RA8875_BG_COLOUR)
+    call ra8875_set_foreground_colour
+    ; destination x = 0, y = row * 16, twice that at double size
+    ld b,0
+    ld a,RA8875_HDBE0
+    call ra8875_write_reg
+    ld a,RA8875_HDBE1
+    call ra8875_write_reg
+    ld a,(RA8875_CURSOR_ROW)
+    ld h,0
+    ld l,a
+    add hl,hl
+    add hl,hl
+    add hl,hl
+    add hl,hl                   ; HL = row * 16 (RA8875_CHAR_H)
+    call _double_if_large
+    ld a,RA8875_VDBE0
+    ld b,l
+    call ra8875_write_reg
+    ld a,RA8875_VDBE1
+    ld b,h                      ; bit 7 = 0: layer 1
+    call ra8875_write_reg
+    ; the screen's width, one row high
+    ld a,RA8875_BEWR0
+    ld b,RA8875_SCREEN_W & 0xff     ; RA8875_SCREEN_W low byte
+    call ra8875_write_reg
+    ld a,RA8875_BEWR1
+    ld b,RA8875_SCREEN_W / 0x100    ; RA8875_SCREEN_W high byte
+    call ra8875_write_reg
+    ld hl,RA8875_CHAR_H
+    call _double_if_large
+    ld a,RA8875_BEHR0
+    ld b,l
+    call ra8875_write_reg
+    ld a,RA8875_BEHR1
+    ld b,h
+    call ra8875_write_reg
+    ; fill, and wait: the datasheet says not to write other registers while the BTE is busy
+    ld a,RA8875_BECR1
+    ld b,RA8875_BECR1_SOLID_FILL
+    call ra8875_write_reg
+    ld a,RA8875_BECR0
+    ld b,RA8875_BECR0_START
+    call ra8875_write_reg
+@wait:
+    ld a,RA8875_BECR0
+    call ra8875_read_reg
+    and RA8875_BECR0_BUSY
+    jr nz,@wait
+    ; back to text mode, in the text colour
+    pop af
+    ld b,a
+    ld a,RA8875_MWCR0
+    call ra8875_write_reg
+    ld a,(RA8875_FG_COLOUR)
+    call ra8875_set_foreground_colour
+    pop hl
     pop bc
     pop af
     ret
