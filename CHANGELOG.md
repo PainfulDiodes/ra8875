@@ -5,6 +5,9 @@
 * `RA8875_TEXT_SIZE_OFS` added to the console RAM layout; `RA8875_RAMSIZE` 6 to 7. `RA8875_COLS` and `RA8875_ROWS` are the normal size's
 * Faster scrolling in the console: the new bottom row is cleared with a BTE (Block Transfer Engine) solid fill in the background colour, rather than by writing spaces
 * `RA8875_FG_COLOUR_OFS` (the text colour) added to the console RAM layout
+* The console uses the RA8875's hardware cursor in place of the software cursor. Writing is fastest with the cursor hidden, at 2 SPI transfers a character: for speed, call `ra8875_console_cursor_hide` after `ra8875_console_init`, and show the cursor only while waiting for a key. With the cursor showing, `ra8875_console_putchar` hides it while it writes
+* New `ra8875_console_set_cursor_shape` (A = `RA8875_CURSOR_BLOCK` or `RA8875_CURSOR_UNDERLINE`). `ra8875_console_set_cursor_colour` and `RA8875_CURSOR_COLOUR_OFS` are removed: the cursor is drawn in the text colour
+* Backspace moves the cursor back without erasing the character: send BS, space, BS to erase it
 
 * Console RAM layout moved to `ra8875.inc` as offsets (`RA8875_CURSOR_COL_OFS` etc.), with `RA8875_RAMSIZE` derived from them. `RA8875_RAMSIZE` is no longer exported as PUBLIC: a host includes `ra8875.inc` to get it as an assembly-time constant, e.g. to reserve the block with `DEFS RA8875_RAMSIZE`
 

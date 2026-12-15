@@ -309,6 +309,12 @@ RA8875_MWCR0_BLINK equ 0x20
 ; Text Blink Time Setting (Unit: Frame)
 RA8875_BTCR equ 0x44
 
+; REG[4Eh] Font Write Cursor Horizontal Size Register (CURHS): width - 1, in pixels
+; REG[4Fh] Font Write Cursor Vertical Size Register (CURVS): height - 1, in pixels
+; The RA8875 multiplies both by the font enlargement
+RA8875_CURHS equ 0x4E
+RA8875_CURVS equ 0x4F
+
 ; BTE (Block Transfer Engine). The BTE only works in graphics mode (MWCR0 bit 7 = 0).
 ; REG[50h] BTE Function Control Register 0 (BECR0)
 ; Bit 7 - write 1 to start the BTE; reads 1 while it is busy
@@ -473,6 +479,10 @@ RA8875_REG_0_VAL equ 0x75
 ; default cursor blink rate
 RA8875_CURSOR_BLINK_RATE equ 0x20
 
+; console cursor shapes, for ra8875_console_set_cursor_shape: CURVS values
+RA8875_CURSOR_BLOCK     equ 15    ; the height of a character
+RA8875_CURSOR_UNDERLINE equ 1     ; 2 pixels high, doubled at double size
+
 ; console text sizes, for ra8875_console_set_text_size
 RA8875_TEXT_SIZE_NORMAL equ 0     ; 8x16 characters, RA8875_COLS x RA8875_ROWS
 RA8875_TEXT_SIZE_DOUBLE equ 1     ; 16x32 characters, half the columns and rows
@@ -507,9 +517,8 @@ RA8875_SCROLL_MODE equ 0x52  ; 0x00 = scroll both layers
 RA8875_CURSOR_COL_OFS     equ 0     ; 1 byte: column (0..columns-1)
 RA8875_CURSOR_ROW_OFS     equ 1     ; 1 byte: physical row (0..rows-1)
 RA8875_SCROLL_TOP_OFS     equ 2     ; 1 byte: physical row at top of display
-RA8875_CURSOR_VISIBLE_OFS equ 3     ; 1 byte: non-zero = cursor visible, zero = cursor hidden
-RA8875_CURSOR_COLOUR_OFS  equ 4     ; 1 byte: cursor colour index (RA8875_COL_*)
-RA8875_BG_COLOUR_OFS      equ 5     ; 1 byte: background colour index (RA8875_COL_*)
-RA8875_TEXT_SIZE_OFS      equ 6     ; 1 byte: text size (RA8875_TEXT_SIZE_*)
-RA8875_FG_COLOUR_OFS      equ 7     ; 1 byte: text colour index (RA8875_COL_*)
+RA8875_CURSOR_VISIBLE_OFS equ 3     ; 1 byte: non-zero = cursor showing, zero = cursor hidden
+RA8875_BG_COLOUR_OFS      equ 4     ; 1 byte: background colour index (RA8875_COL_*)
+RA8875_TEXT_SIZE_OFS      equ 5     ; 1 byte: text size (RA8875_TEXT_SIZE_*)
+RA8875_FG_COLOUR_OFS      equ 6     ; 1 byte: text colour index (RA8875_COL_*)
 RA8875_RAMSIZE            equ RA8875_FG_COLOUR_OFS + 1  ; last variable + its size

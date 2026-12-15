@@ -2,20 +2,35 @@
 ; RA8875 console layer
 ;
 ; Implements a scrolling text console on top of the RA8875 text rendering
-; hardware. Tracks cursor position and scroll state in RAM, draws a software
-; block cursor, and handles scrolling via the RA8875 vertical offset register.
+; hardware. Uses the RA8875's own cursor and handles scrolling via the RA8875
+; vertical offset register, tracking cursor position and scroll state in RAM.
+;
+; The RA8875 applies the scroll offset when it displays characters, but not
+; when it displays the cursor. So if the screen has been scrolled, writing text
+; and displaying the cursor need different row positions: the row in display
+; memory for writing text, and the row on the screen for displaying the cursor.
+; The position has to be changed between the two. The cursor is therefore
+; hidden while text is actually being written, as otherwise the cursor would
+; flicker on a different line.
+;
+; ra8875_console_putchar handles this automatically: if the cursor is showing,
+; it hides it, writes the character, and shows it again. This slows things
+; down, but a client can improve performance by using
+; ra8875_console_cursor_hide and ra8875_console_cursor_show to manage cursor
+; visibility. The Marvin console, for example, uses these to show the cursor
+; only while actually waiting for user input.
 ;
 ; Public interface:
 ;   ra8875_console_init              - initialise state; call after ra8875_initialise
 ;   ra8875_console_set_text_size     - set the text size (RA8875_TEXT_SIZE_*) in A, and clear the screen
 ;   ra8875_console_get_columns       - get the number of columns in A
 ;   ra8875_console_putchar           - write character in A to console
-;   ra8875_console_puts              - write zero-terminated string pointed to by HL
 ;   ra8875_console_cursor_x          - set cursor column to A (0..columns-1)
 ;   ra8875_console_cursor_y          - set cursor row to A (0..rows-1, logical)
-;   ra8875_console_set_cursor_colour - set cursor colour (RA8875_COL_*); redraws if visible
-;   ra8875_console_cursor_show       - make software cursor visible
-;   ra8875_console_cursor_hide       - hide software cursor
+;   ra8875_console_cursor_show       - show the cursor
+;   ra8875_console_cursor_hide       - hide the cursor: writing is faster
+;   ra8875_console_set_cursor_shape  - set the cursor's shape (RA8875_CURSOR_BLOCK or _UNDERLINE)
+;   ra8875_console_set_background_colour - set the background colour to A (RA8875_COL_*)
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -29,6 +44,7 @@
     PUBLIC ra8875_console_cursor_y
     PUBLIC ra8875_console_cursor_show
     PUBLIC ra8875_console_cursor_hide
+    PUBLIC ra8875_console_set_cursor_shape
 
     EXTERN ra8875_putchar
     EXTERN ra8875_cursor_x
@@ -40,7 +56,6 @@
 
     EXTERN RA8875_RAMSTART
 
-    PUBLIC ra8875_console_set_cursor_colour
     PUBLIC ra8875_console_set_background_colour
     EXTERN ra8875_set_background_colour
 
@@ -55,23 +70,33 @@
     RA8875_CURSOR_ROW     equ RA8875_RAMSTART + RA8875_CURSOR_ROW_OFS
     RA8875_SCROLL_TOP     equ RA8875_RAMSTART + RA8875_SCROLL_TOP_OFS
     RA8875_CURSOR_VISIBLE equ RA8875_RAMSTART + RA8875_CURSOR_VISIBLE_OFS
-    RA8875_CURSOR_COLOUR  equ RA8875_RAMSTART + RA8875_CURSOR_COLOUR_OFS
     RA8875_BG_COLOUR      equ RA8875_RAMSTART + RA8875_BG_COLOUR_OFS
     RA8875_TEXT_SIZE      equ RA8875_RAMSTART + RA8875_TEXT_SIZE_OFS
     RA8875_FG_COLOUR      equ RA8875_RAMSTART + RA8875_FG_COLOUR_OFS
 
+    ; MWCR0 values: text mode, with the blinking cursor off or on
+    _MWCR0_CURSOR_OFF equ RA8875_MWCR0_TXTMODE | RA8875_MWCR0_BLINK
+    _MWCR0_CURSOR_ON  equ _MWCR0_CURSOR_OFF | RA8875_MWCR0_CURSOR
+
 
 ; Initialise RA8875 console state.
-; Hides hardware cursor, sets normal size and green on black, then clears the screen
-; with the cursor at the top left. Call ra8875_initialise first.
+; Sets a block cursor, normal size and green on black, then clears the screen with the
+; cursor showing at the top left. Call ra8875_initialise first.
 ra8875_console_init:
-    ; hide hardware cursor - software cursor used instead
+    ; blinking block cursor, hidden until the end
+    xor a
+    ld (RA8875_CURSOR_VISIBLE),a
     ld a,RA8875_MWCR0
-    call ra8875_read_reg
-    and ~RA8875_MWCR0_CURSOR
-    ld b,a
-    ld a,RA8875_MWCR0
+    ld b,_MWCR0_CURSOR_OFF
     call ra8875_write_reg
+    ld a,RA8875_BTCR
+    ld b,RA8875_CURSOR_BLINK_RATE
+    call ra8875_write_reg
+    ld a,RA8875_CURHS
+    ld b,RA8875_CHAR_W - 1
+    call ra8875_write_reg
+    ld a,RA8875_CURSOR_BLOCK
+    call ra8875_console_set_cursor_shape
     ; black background: the screen is cleared to it
     ld a,RA8875_COL_BLACK
     call ra8875_console_set_background_colour
@@ -81,14 +106,12 @@ ra8875_console_init:
     ld a,RA8875_FNCR1
     ld b,RA8875_FNCR1_X1
     call ra8875_write_reg
-    ld a,1
-    ld (RA8875_CURSOR_VISIBLE),a
-    ; set cursor and text colour to green
+    ; set text colour to green; the cursor is drawn in it too
     ld a,RA8875_COL_GREEN
-    ld (RA8875_CURSOR_COLOUR),a
     ld (RA8875_FG_COLOUR),a
     call ra8875_set_foreground_colour
     call _clear_screen
+    call ra8875_console_cursor_show
     ret
 
 
@@ -153,8 +176,7 @@ ra8875_console_set_text_size:
     ret
 
 
-; Clear the screen to the background colour, unscrolled, and draw the cursor at the
-; top left.
+; Clear the screen to the background colour, unscrolled, with the cursor at the top left.
 ; Preserves all registers.
 _clear_screen:
     push af
@@ -171,14 +193,35 @@ _clear_screen:
     ld (RA8875_CURSOR_COL),a
     ld (RA8875_CURSOR_ROW),a
     call ra8875_clear_window
-    call _draw_cursor
+    call _cursor_xy_position
     pop bc
     pop af
     ret
 
 
 ; send character in A to console
+; Preserves all registers.
 ra8875_console_putchar:
+    push af
+    ld a,(RA8875_CURSOR_VISIBLE)
+    or a
+    jr nz,@showing
+    ; cursor hidden: just write
+    pop af
+    call _putchar
+    ret
+@showing:
+    ; cursor showing: hide it while writing
+    pop af
+    call ra8875_console_cursor_hide
+    call _putchar
+    call ra8875_console_cursor_show
+    ret
+
+
+; Write the character in A, with the cursor hidden.
+; Preserves all registers.
+_putchar:
     push af
     push bc
     push de
@@ -191,26 +234,15 @@ ra8875_console_putchar:
     jr z,_putchar_backspace
     cp CHAR_DEL                 ; DEL - backspace key on most terminals?
     jr z,_putchar_backspace
-    ; character overwrites software cursor at current position; RA8875 auto-advances
 _putchar_printable:
-    call ra8875_putchar
+    call ra8875_putchar         ; the RA8875 moves its write position on
     ld hl,RA8875_CURSOR_COL
     inc (hl)
     call ra8875_console_get_columns
     cp (hl)                     ; reached end of line?
-    jr z,_putchar_line_wrap
-    call _draw_cursor
-    jr _putchar_done
-_putchar_line_wrap:
-    ; implicit wrap: typed character already overwrote cursor, no erase needed
-    xor a
-    ld (RA8875_CURSOR_COL),a
-    call _advance_line
-    jr _putchar_done
+    jr nz,_putchar_done
+    ; yes: wrap to the next line
 _putchar_newline:
-    ; erase software cursor with a space before moving to next line
-    ld a,' '
-    call ra8875_putchar
     xor a
     ld (RA8875_CURSOR_COL),a
     call _advance_line
@@ -220,15 +252,10 @@ _putchar_backspace:
     ld a,(RA8875_CURSOR_COL)
     or a
     jr z,_putchar_done
-    ; erase the cursor block at current position
-    call _erase_cursor
-    ; move back one column
-    ld a,(RA8875_CURSOR_COL)
+    ; move back one column, leaving the character there
     dec a
     ld (RA8875_CURSOR_COL),a
-    ; draw cursor at new position, overwriting the previous character
-    call _draw_cursor
-    jr _putchar_done
+    call _cursor_xy_position
 _putchar_done:
     ld a,b
     pop hl
@@ -239,23 +266,19 @@ _putchar_done:
 
 
 ; Set console cursor column. A = column (0..columns-1).
-; Erases the cursor at the current position, updates the column, redraws.
 ; Preserves all registers.
 ra8875_console_cursor_x:
-    call _erase_cursor
     ld (RA8875_CURSOR_COL),a
-    call _draw_cursor
+    call _cursor_xy_position
     ret
 
 
 ; Set console cursor row. A = logical row (0 = top of visible area, 0..rows-1).
 ; Converts logical row to physical row accounting for scroll_top.
-; Erases the cursor at the current position, updates the row, redraws.
 ; Preserves all registers.
 ra8875_console_cursor_y:
     push af
     push bc
-    call _erase_cursor
     ; convert logical row in A to physical: (scroll_top + A) % rows
     ld b,a
     call _rows
@@ -267,7 +290,7 @@ ra8875_console_cursor_y:
     sub c
 _cursor_y_no_wrap:
     ld (RA8875_CURSOR_ROW),a
-    call _draw_cursor
+    call _cursor_xy_position
     pop bc
     pop af
     ret
@@ -275,7 +298,7 @@ _cursor_y_no_wrap:
 
 ; Advance cursor to the next row, scrolling if on the last visible row.
 ; Assumes RA8875_CURSOR_COL has already been reset to 0 by the caller.
-; Draws the software cursor at the new position.
+; Sets the write position to the new row.
 ; Preserves all registers.
 _advance_line:
     push af
@@ -340,7 +363,7 @@ _al_scroll_ok:
     ld a,c
     ld (RA8875_CURSOR_ROW),a
     call _clear_row             ; clear the new bottom row
-    call _draw_cursor           ; positions the RA8875 at col 0 of the new row
+    call _cursor_xy_position    ; positions the RA8875 at col 0 of the new row
     jr _al_done
 
 _al_advance:
@@ -352,7 +375,7 @@ _al_advance:
     xor a
 _al_set_row:
     ld (RA8875_CURSOR_ROW),a
-    call _draw_cursor
+    call _cursor_xy_position
 
 _al_done:
     pop hl
@@ -440,12 +463,38 @@ _clear_row:
     ret
 
 
-; Position RA8875 text cursor at (RA8875_CURSOR_COL * 8, RA8875_CURSOR_ROW * 16) pixels,
-; twice that at double size.
+; Set the write position for the cursor's column and row: (col * 8, row * 16) pixels,
+; twice that at double size. The row is the one in display memory, for writing text, or
+; while the cursor is showing, the one on the screen.
 ; Preserves all registers.
 _cursor_xy_position:
     push af
+    push bc
     push hl
+    ld a,(RA8875_CURSOR_ROW)
+    ld b,a                      ; B = row in display memory
+    ld a,(RA8875_CURSOR_VISIBLE)
+    or a
+    jr z,@set
+    ; screen row = (cursor_row - scroll_top) mod rows
+    ld a,(RA8875_SCROLL_TOP)
+    ld c,a
+    ld a,b
+    sub c
+    ld b,a
+    jr nc,@set
+    call _rows
+    add a,b
+    ld b,a
+@set:
+    ld h,0
+    ld l,b
+    add hl,hl
+    add hl,hl
+    add hl,hl
+    add hl,hl                   ; HL = row * 16 (RA8875_CHAR_H)
+    call _double_if_large
+    call ra8875_cursor_y
     ld a,(RA8875_CURSOR_COL)
     ld h,0
     ld l,a
@@ -454,75 +503,54 @@ _cursor_xy_position:
     add hl,hl                   ; HL = cursor_col * 8 (RA8875_CHAR_W)
     call _double_if_large
     call ra8875_cursor_x
-    ld a,(RA8875_CURSOR_ROW)
-    ld h,0
-    ld l,a
-    add hl,hl
-    add hl,hl
-    add hl,hl
-    add hl,hl                   ; HL = cursor_row * 16 (RA8875_CHAR_H)
-    call _double_if_large
-    call ra8875_cursor_y
     pop hl
-    pop af
-    ret
-
-
-; Erase software cursor at current (RA8875_CURSOR_ROW, RA8875_CURSOR_COL).
-; Writes a space with the stored background colour.
-; Preserves all registers.
-_erase_cursor:
-    push af
-    ld a,(RA8875_CURSOR_VISIBLE)
-    or a
-    jr z,_erase_cursor_done     ; cursor hidden: nothing to erase
-    call _cursor_xy_position
-    ld a,(RA8875_BG_COLOUR)
-    call ra8875_set_background_colour
-    ld a,' '
-    call ra8875_putchar
-    call _cursor_xy_position    ; reposition: putchar advanced the RA8875 cursor
-_erase_cursor_done:
-    pop af
-    ret
-
-
-; Draw software cursor at current (RA8875_CURSOR_ROW, RA8875_CURSOR_COL).
-; Solid block: writes space with RA8875_CURSOR_COLOUR background.
-; Positions RA8875 cursor, writes space, then repositions (putchar advances cursor).
-; Preserves all registers.
-_draw_cursor:
-    push af
-    push bc
-    call _cursor_xy_position    ; always reposition RA8875 cursor for subsequent writes
-    ld a,(RA8875_CURSOR_VISIBLE)
-    or a
-    jr z,_draw_cursor_done      ; cursor hidden: skip visual rendering
-    ld a,(RA8875_CURSOR_COLOUR)
-    call ra8875_set_background_colour
-    ld a,' '
-    call ra8875_putchar
-    ; restore background to stored colour
-    ld a,(RA8875_BG_COLOUR)
-    call ra8875_set_background_colour
-    call _cursor_xy_position    ; reposition: putchar advanced the RA8875 cursor
-_draw_cursor_done:
     pop bc
     pop af
     ret
 
 
-; Set cursor colour and redraw cursor if visible.
-; A = colour index (RA8875_COL_*). Independent of cursor visibility.
+; Show the cursor.
 ; Preserves all registers.
-ra8875_console_set_cursor_colour:
-    ld (RA8875_CURSOR_COLOUR),a
+ra8875_console_cursor_show:
     push af
-    ld a,(RA8875_CURSOR_VISIBLE)
-    or a
-    jr z,_set_cursor_colour_done
-    call _draw_cursor
-_set_cursor_colour_done:
+    push bc
+    ld a,1
+    ld (RA8875_CURSOR_VISIBLE),a
+    call _cursor_xy_position    ; for the cursor
+    ld a,RA8875_MWCR0
+    ld b,_MWCR0_CURSOR_ON
+    call ra8875_write_reg
+    pop bc
+    pop af
+    ret
+
+
+; Hide the cursor. Writing to the console is faster while it is hidden.
+; Preserves all registers.
+ra8875_console_cursor_hide:
+    push af
+    push bc
+    ld a,RA8875_MWCR0
+    ld b,_MWCR0_CURSOR_OFF
+    call ra8875_write_reg
+    xor a
+    ld (RA8875_CURSOR_VISIBLE),a
+    call _cursor_xy_position    ; for text
+    pop bc
+    pop af
+    ret
+
+
+; Set the cursor's shape. Can be called whether or not the cursor is showing.
+; in: A = RA8875_CURSOR_BLOCK or RA8875_CURSOR_UNDERLINE
+; Preserves all registers.
+ra8875_console_set_cursor_shape:
+    push af
+    push bc
+    ld b,a
+    ld a,RA8875_CURVS
+    call ra8875_write_reg
+    pop bc
     pop af
     ret
 
@@ -533,26 +561,4 @@ _set_cursor_colour_done:
 ra8875_console_set_background_colour:
     ld (RA8875_BG_COLOUR),a
     call ra8875_set_background_colour
-    ret
-
-
-; Hide software cursor. Erases cursor block at current position.
-; No input. Preserves all registers.
-ra8875_console_cursor_hide:
-    push af
-    call _erase_cursor
-    xor a
-    ld (RA8875_CURSOR_VISIBLE),a
-    pop af
-    ret
-
-
-; Show software cursor. Draws cursor block at current position.
-; No input. Preserves all registers.
-ra8875_console_cursor_show:
-    push af
-    ld a,1
-    ld (RA8875_CURSOR_VISIBLE),a
-    call _draw_cursor
-    pop af
     ret

@@ -10,7 +10,9 @@ This is an initial version with limited capability and was built and tested for 
 
 The RA8875 has a large number of registers for controlling the device. The core library here provides primitives for a subset of RA8875 commands and is functional for text output. Basic foreground and background colour control is supported. Graphics support is not yet implemented.
 
-A "console" implementation is provided which receives and prints characters, wraps lines and scrolls the display. It supports a handful of control characters - newline, carriage return, backspace (backspace to the beginning of the current line of text). Functions are also provided for controlling the colour of the cursor and cursor visibility and positioning. Although the RA8875 implements its own cursor, I have found that this doesn't play well with hardware scrolling, so a software cursor has been implemented in the console. I have not yet implemented console escape sequences.
+A "console" implementation is provided which receives and prints characters, wraps lines and scrolls the display. It supports a handful of control characters - newline, carriage return, backspace (backspace to the beginning of the current line of text). Backspace moves the cursor without erasing the character. Functions are also provided for controlling the cursor's shape, visibility and position. I have not yet implemented console escape sequences.
+
+The console uses the RA8875's own cursor, which is showing after `ra8875_console_init`. `ra8875_console_putchar` works whether or not the cursor is showing, but is much faster with it hidden. It is therefore best to keep the cursor hidden, and show it only while waiting for input, using `ra8875_console_cursor_show` and `ra8875_console_cursor_hide`.
 
 The console has two text sizes, normal (8x16 characters, 100 columns by 30 rows) and double (16x32, 50 by 15), using the RA8875's font enlargement. `ra8875_console_set_text_size` changes the size and clears the screen, and `ra8875_console_get_columns` gives the number of columns for the size.
 
